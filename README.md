@@ -3,6 +3,14 @@
 `TimeManager` is a runtime + editor plugin that provides a configurable in-game calendar and clock.
 It runs as a `UGameInstanceSubsystem`, so it persists across level loads.
 
+# Project Origin
+
+`TimeManager` was originally developed as part of a personal Unreal Engine project, where it was created to handle the game's calendar, time progression, and day/night cycle.
+
+As the system evolved into a self-contained and reusable solution, it was separated from the original project, cleaned up, and adapted into a standalone plugin. It is now maintained as an open-source Unreal Engine plugin so it can be reused in other projects without depending on the original codebase.
+
+The plugin is designed to remain project-agnostic and can be configured through Project Settings or controlled through its Blueprint and C++ APIs.
+
 ## What it does
 
 - Tracks game date/time with a custom calendar (month names and days per month).
