@@ -2,6 +2,8 @@
 
 #include "TimeManagerSubsystem.h"
 #include "TimeManagerSettings.h"
+#include "Engine/World.h"
+#include "GameFramework/WorldSettings.h"
 
 // =============================================================================
 // Lifecycle Methods
@@ -36,12 +38,29 @@ void UTimeManagerSubsystem::Deinitialize()
 // Tick Implementation (FTickableGameObject)
 // =============================================================================
 
+void UTimeManagerSubsystem::BeginWorldClock(UWorld& World)
+{
+	SampleWorld = &World;
+	LastWorldSeconds = World.GetTimeSeconds();
+}
+
 void UTimeManagerSubsystem::Tick(float DeltaTime)
 {
-	const float Multiplier = GetCurrentSpeedMultiplier();
-	if (Multiplier > 0.f)
+	UWorld* World = GetWorld();
+	if (!World || !World->IsGameWorld()) return;
+	if (SampleWorld.Get() != World)
 	{
-		AdvanceTime(DeltaTime * Multiplier);
+		BeginWorldClock(*World);
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	const double Elapsed = Now - LastWorldSeconds;
+	LastWorldSeconds = Now;
+	const float Rate = GetSettings()->CalendarSecondsPerSimulationSecond;
+	if (Elapsed > 0 && FMath::IsFinite(Rate) && Rate > 0.f)
+	{
+		AdvanceTime(Elapsed * Rate);
 	}
 }
 
@@ -55,7 +74,7 @@ void UTimeManagerSubsystem::AdvanceTime(float GameDeltaSeconds)
 
 	const UTimeManagerSettings* S = GetSettings();
 
-	const float SecondsPerMinuteF = static_cast<float>(S->SecondsPerMinute);
+	const float SecondsPerMinuteF = static_cast<float>(FMath::Max(1, S->SecondsPerMinute));
 
 	AccumulatedSeconds += GameDeltaSeconds;
 
@@ -148,8 +167,12 @@ FString UTimeManagerSubsystem::GetMonthName() const
 	return TEXT("Unknown");
 }
 
-float UTimeManagerSubsystem::GetCurrentSpeedMultiplier() const
+float UTimeManagerSubsystem::GetSimulationSpeedMultiplier() const
 {
+	if (ApplyWorldSpeed.IsBound() && GetWorld())
+	{
+		return GetWorld()->IsPaused() ? 0.f : GetWorld()->GetWorldSettings()->GetEffectiveTimeDilation();
+	}
 	return GetSettings()->GetMultiplierForSpeed(CurrentSpeed);
 }
 
@@ -186,6 +209,8 @@ int32 UTimeManagerSubsystem::GetDaysPerYear() const
 
 void UTimeManagerSubsystem::SetTimeSpeed(ETimeSpeed NewSpeed)
 {
+	if (NewSpeed > ETimeSpeed::Speed5) return;
+	if (ApplyWorldSpeed.IsBound() && !ApplyWorldSpeed.Execute(NewSpeed)) return;
 	if (CurrentSpeed == NewSpeed) return;
 	CurrentSpeed = NewSpeed;
 	OnTimeSpeedChanged.Broadcast(NewSpeed);
@@ -193,6 +218,7 @@ void UTimeManagerSubsystem::SetTimeSpeed(ETimeSpeed NewSpeed)
 
 void UTimeManagerSubsystem::SetDateTime(const FGameDateTime& NewDateTime)
 {
+	if (GetWorld() && GetWorld()->IsGameWorld()) return;
 	const UTimeManagerSettings* S = GetSettings();
 	const int32 MonthCount = FMath::Max(S->Months.Num(), 1);
 
@@ -211,6 +237,7 @@ void UTimeManagerSubsystem::SetDateTime(const FGameDateTime& NewDateTime)
 
 void UTimeManagerSubsystem::AddGameSeconds(float GameSeconds)
 {
+	if (GetWorld() && GetWorld()->IsGameWorld()) return;
 	AdvanceTime(GameSeconds);
 }
 

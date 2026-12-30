@@ -118,11 +118,11 @@ private:
 	FReply OnSaveSpeedSettingsClicked();
 	FText GetNormalSpeedSummaryText() const;
 
-	float EditSpeed1Multiplier = 60.f;
-	float EditSpeed2Multiplier = 300.f;
-	float EditSpeed3Multiplier = 900.f;
-	float EditSpeed4Multiplier = 1800.f;
-	float EditSpeed5Multiplier = 3600.f;
+	float EditSpeed1Multiplier = 1.f;
+	float EditSpeed2Multiplier = 2.f;
+	float EditSpeed3Multiplier = 3.f;
+	float EditSpeed4Multiplier = 4.f;
+	float EditSpeed5Multiplier = 5.f;
 
 	// =========================================================================
 	//  Calendar Definition Editor

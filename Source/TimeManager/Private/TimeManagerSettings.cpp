@@ -47,12 +47,13 @@ float UTimeManagerSettings::GetMultiplierForSpeed(ETimeSpeed Speed) const
 {
 	if (Speed == ETimeSpeed::Paused) return 0.f;
 
-	// Map ETimeSpeed enum to SpeedMultipliers array index
+	// Map ETimeSpeed enum to SimulationSpeeds array index
 	// Paused=0, Speed1=1, Speed2=2, Speed3=3, Speed4=4, Speed5=5
 	const int32 Idx = static_cast<int32>(Speed) - 1;
-	if (SpeedMultipliers.IsValidIndex(Idx))
+	if (SimulationSpeeds.IsValidIndex(Idx))
 	{
-		return SpeedMultipliers[Idx];
+		const float Rate = SimulationSpeeds[Idx];
+		return FMath::IsFinite(Rate) && Rate > 0.f ? Rate : 1.f;
 	}
 	return 1.f; // Default fallback to 1x speed
 }

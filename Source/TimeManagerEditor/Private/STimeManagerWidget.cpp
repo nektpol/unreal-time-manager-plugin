@@ -324,7 +324,7 @@ TSharedRef<SWidget> STimeManagerWidget::MakeAddTimeSection()
 				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)
 				[
 					SNew(SNumericEntryBox<float>)
-					.IsEnabled_Lambda([this]() { return IsControlsEnabled(); })
+					.IsEnabled(false)
 					.AllowSpin(true)
 					.MinValue(1.f)
 					.MaxSliderValue(86400.f)
@@ -337,7 +337,7 @@ TSharedRef<SWidget> STimeManagerWidget::MakeAddTimeSection()
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[
 					SNew(SButton)
-					.IsEnabled_Lambda([this]() { return IsControlsEnabled(); })
+					.IsEnabled(false)
 					.OnClicked(this, &STimeManagerWidget::OnAddTimeClicked)
 					.ContentPadding(FMargin(14.f, 4.f))
 					[SNew(STextBlock).Text(LOCTEXT("AddBtn", "Add Time")).Font(FCoreStyle::GetDefaultFontStyle("Bold", 9))]
@@ -426,7 +426,7 @@ TSharedRef<SWidget> STimeManagerWidget::MakeStartingDateSection()
 				+ SHorizontalBox::Slot().AutoWidth()
 				[
 					SNew(SButton)
-					.IsEnabled_Lambda([this]() { return IsControlsEnabled(); })
+					.IsEnabled(false)
 					.OnClicked(this, &STimeManagerWidget::OnApplyStartDateToSubsystem)
 					.ContentPadding(FMargin(12.f, 4.f))
 					[SNew(STextBlock).Text(LOCTEXT("ApplyNowBtn", "Apply to Running Game"))]
@@ -663,7 +663,12 @@ TSharedRef<SWidget> STimeManagerWidget::MakeSpeedButton(ETimeSpeed Speed, const 
 		.OnClicked_Lambda([this, Speed]() { return OnSpeedClicked(Speed); })
 		[
 			SNew(STextBlock)
-			.Text(Label)
+			.Text_Lambda([Speed, Label]()
+			{
+				if (Speed == ETimeSpeed::Paused) return Label;
+				const float Rate = GetDefault<UTimeManagerSettings>()->GetMultiplierForSpeed(Speed);
+				return FText::FromString(FString::SanitizeFloat(Rate, 0) + TEXT("x"));
+			})
 			.Font(FCoreStyle::GetDefaultFontStyle("Bold", 9))
 			.ColorAndOpacity(FLinearColor::White)
 		];
@@ -761,12 +766,12 @@ FText STimeManagerWidget::GetSpeedInfoText() const
 {
 	if (UTimeManagerSubsystem* TM = GetSubsystem())
 	{
-		const float Mult = TM->GetCurrentSpeedMultiplier();
+		const float Mult = TM->GetSimulationSpeedMultiplier();
 		if (Mult <= 0.f)
 		{
 			return LOCTEXT("SpeedPaused", "Time is paused");
 		}
-		return FText::FromString(FString::Printf(TEXT("1 real second = %.2f in-game seconds"), Mult));
+		return FText::FromString(FString::Printf(TEXT("Simulation speed %.2fx"), Mult));
 	}
 	return LOCTEXT("SpeedNA", "N/A");
 }
@@ -958,18 +963,18 @@ void STimeManagerWidget::LoadSpeedSettingsFromSettings()
 {
 	const UTimeManagerSettings* Settings = GetDefault<UTimeManagerSettings>();
 
-	const auto& Multipliers = Settings->SpeedMultipliers;
-	EditSpeed1Multiplier = Multipliers.IsValidIndex(0) ? FMath::Max(0.001f, Multipliers[0]) : 60.f;
-	EditSpeed2Multiplier = Multipliers.IsValidIndex(1) ? FMath::Max(0.001f, Multipliers[1]) : 300.f;
-	EditSpeed3Multiplier = Multipliers.IsValidIndex(2) ? FMath::Max(0.001f, Multipliers[2]) : 900.f;
-	EditSpeed4Multiplier = Multipliers.IsValidIndex(3) ? FMath::Max(0.001f, Multipliers[3]) : 1800.f;
-	EditSpeed5Multiplier = Multipliers.IsValidIndex(4) ? FMath::Max(0.001f, Multipliers[4]) : 3600.f;
+	const auto& Multipliers = Settings->SimulationSpeeds;
+	EditSpeed1Multiplier = Multipliers.IsValidIndex(0) ? FMath::Max(0.001f, Multipliers[0]) : 1.f;
+	EditSpeed2Multiplier = Multipliers.IsValidIndex(1) ? FMath::Max(0.001f, Multipliers[1]) : 2.f;
+	EditSpeed3Multiplier = Multipliers.IsValidIndex(2) ? FMath::Max(0.001f, Multipliers[2]) : 3.f;
+	EditSpeed4Multiplier = Multipliers.IsValidIndex(3) ? FMath::Max(0.001f, Multipliers[3]) : 4.f;
+	EditSpeed5Multiplier = Multipliers.IsValidIndex(4) ? FMath::Max(0.001f, Multipliers[4]) : 5.f;
 }
 
 FReply STimeManagerWidget::OnSaveSpeedSettingsClicked()
 {
 	UTimeManagerSettings* Settings = GetMutableDefault<UTimeManagerSettings>();
-	Settings->SpeedMultipliers =
+	Settings->SimulationSpeeds =
 	{
 		FMath::Max(0.001f, EditSpeed1Multiplier),
 		FMath::Max(0.001f, EditSpeed2Multiplier),
@@ -978,6 +983,10 @@ FReply STimeManagerWidget::OnSaveSpeedSettingsClicked()
 		FMath::Max(0.001f, EditSpeed5Multiplier)
 	};
 	SaveSettingsToProjectConfig(Settings);
+	if (UTimeManagerSubsystem* Clock = GetSubsystem())
+	{
+		Clock->SetTimeSpeed(Clock->GetCurrentSpeed());
+	}
 	LoadSpeedSettingsFromSettings();
 	return FReply::Handled();
 }
@@ -985,7 +994,7 @@ FReply STimeManagerWidget::OnSaveSpeedSettingsClicked()
 FText STimeManagerWidget::GetNormalSpeedSummaryText() const
 {
 	return FText::FromString(FString::Printf(
-		TEXT("Normal speed: 1 real second = %.2f game seconds"),
+		TEXT("Normal simulation speed %.2fx"),
 		FMath::Max(0.001f, EditSpeed1Multiplier)));
 }
 

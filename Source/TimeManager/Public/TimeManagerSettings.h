@@ -82,15 +82,12 @@ public:
 	//  Speed Multiplier Configuration
 	// =========================================================================
 
-	/**
-	 * Real-time multipliers for the five speed levels.
-	 * Index 0 = Speed1, 1 = Speed2, 2 = Speed3, 3 = Speed4, 4 = Speed5.
-	 * Must have exactly 5 entries.
-	 * Example: a value of 60 means 1 real second = 60 in-game seconds.
-	 */
-	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Speed",
-		meta = (ClampMin = "0.001"))
-	TArray<float> SpeedMultipliers = { 60.f, 300.f, 900.f, 1800.f, 3600.f };
+	// Running presets indexed by ETimeSpeed minus one.
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Speed", meta=(ClampMin="0.001"))
+	TArray<float> SimulationSpeeds = { 1.f, 2.f, 3.f, 4.f, 5.f };
+
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Speed", meta=(ClampMin="0.001"))
+	float CalendarSecondsPerSimulationSecond = 60.f;
 
 	/** Speed level active when the game first starts */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Speed")

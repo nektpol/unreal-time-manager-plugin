@@ -93,9 +93,18 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Time Manager")
 	ETimeSpeed GetCurrentSpeed() const { return CurrentSpeed; }
 
-	/** Active time speed as a real-time multiplier (0 = paused) */
+	/** Compatibility alias for GetSimulationSpeedMultiplier. */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Time Manager")
-	float GetCurrentSpeedMultiplier() const;
+	float GetCurrentSpeedMultiplier() const { return GetSimulationSpeedMultiplier(); }
+
+	/** Effective world rate when bound, otherwise the selected simulation preset. */
+	UFUNCTION(BlueprintPure, Category="Time Manager")
+	float GetSimulationSpeedMultiplier() const;
+
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FApplyWorldSpeed, ETimeSpeed);
+	FApplyWorldSpeed ApplyWorldSpeed;
+	void BeginWorldClock(UWorld& World);
+	virtual UWorld* GetTickableGameObjectWorld() const override { return GetWorld(); }
 
 	/** Formatted time string: HH:MM */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Time Manager")
@@ -121,11 +130,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Time Manager")
 	void SetTimeSpeed(ETimeSpeed NewSpeed);
 
-	/** Directly warp to a specific date/time */
+	/** Set the date outside gameplay. Ignored in game worlds, including paused PIE. */
 	UFUNCTION(BlueprintCallable, Category = "Time Manager")
 	void SetDateTime(const FGameDateTime& NewDateTime);
 
-	/** Advance (or rewind if negative) the clock by the given number of in-game seconds */
+	/** Advance an inactive clock by the given number of in-game seconds */
 	UFUNCTION(BlueprintCallable, Category = "Time Manager")
 	void AddGameSeconds(float GameSeconds);
 
@@ -159,7 +168,7 @@ public:
 
 private:
 
-	/** Core time advancement — GameDeltaSeconds is already scaled by the speed multiplier */
+	/** Advance by calendar seconds after converting elapsed simulation time. */
 	void AdvanceTime(float GameDeltaSeconds);
 
 	const UTimeManagerSettings* GetSettings() const;
@@ -168,6 +177,8 @@ private:
 	//  Internal State
 	// =========================================================================
 
+	TWeakObjectPtr<UWorld> SampleWorld;
+	double LastWorldSeconds = 0;
 	FGameDateTime CurrentDateTime;
 	ETimeSpeed    CurrentSpeed = ETimeSpeed::Speed1;
 

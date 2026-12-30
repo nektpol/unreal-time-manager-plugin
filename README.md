@@ -15,7 +15,7 @@ The plugin is designed to remain project-agnostic and can be configured through 
 
 - Tracks game date/time with a custom calendar (month names and days per month).
 - Supports custom day length (`HoursPerDay`, `MinutesPerHour`, `SecondsPerMinute`).
-- Supports 5 speed levels plus paused state.
+- Offers five simulation presets and Pause. The host game applies them to the world.
 - Broadcasts events when minute/hour/day/month/year changes.
 - Exposes a Blueprint and C++ API for reading and controlling time.
 - Includes an optional `ASunRotator` actor that can sync directional light rotation to in-game time.
@@ -43,14 +43,41 @@ All settings are in `UTimeManagerSettings` and are saved to `DefaultGame.ini`.
 - Starting Date
   - `StartYear`, `StartMonth`, `StartDay`, `StartHour`, `StartMinute`
 - Speed
-  - `SpeedMultipliers` (must map to Speed1..Speed5)
-  - `DefaultSpeed`
+  - `SimulationSpeeds` maps Speed1 through Speed5 to world rates. Defaults are 1× through 5×. Missing, nonpositive or nonfinite entries fall back to 1×.
+  - `CalendarSecondsPerSimulationSecond` defaults to 60. With 60 seconds per minute, one simulation second advances the calendar by one minute.
+  - `DefaultSpeed` selects the initial preset.
 - Sun
   - `bUseDayLengthCurve` (enables variable daylight over the year)
   - `FlatDayDurationHours` (fallback daylight duration)
   - `DayLengthByDayCurve` (`CurveFloat`, X = day-of-year, Y = daylight hours)
     - Example: `11h 21m` => `11 + 21/60 = 11.35` (set `Y = 11.35`)
     - Example: `13h 45m` => `13 + 45/60 = 13.75` (set `Y = 13.75`)
+
+## Migrating an existing project
+
+Remove the old `SpeedMultipliers` entries from `DefaultGame.ini`. They represented calendar rates. Copying values such as 60 or 300 into the new array would request extreme world speeds. Use the plugin defaults or set the following values in the existing settings section.
+
+```ini
+[/Script/TimeManager.TimeManagerSettings]
+CalendarSecondsPerSimulationSecond=60
+!SimulationSpeeds=ClearArray
++SimulationSpeeds=1.0
++SimulationSpeeds=2.0
++SimulationSpeeds=3.0
++SimulationSpeeds=4.0
++SimulationSpeeds=5.0
+```
+
+## Connecting speed controls to the world
+
+The clock samples elapsed `UWorld::GetTimeSeconds()` and multiplies it by the calendar rate. Unreal already accounts for pause and dilation. At 2× with the default calendar, one real second advances two calendar minutes. Avoid multiplying world delta or animation rates by the preset again.
+
+1. At world begin play, get the game instance's clock and call `BeginWorldClock(World)` to establish the time baseline. The clock also detects world changes automatically.
+2. Bind one C++ world owner to `ApplyWorldSpeed`. Its callback takes `ETimeSpeed` and returns whether the request succeeded. Apply the initial preset by calling `SetTimeSpeed(GetCurrentSpeed())` on the clock after binding.
+3. For Pause, use Unreal's game pause. For running presets, clear pause and apply `GetDefault<UTimeManagerSettings>()->GetMultiplierForSpeed(NewSpeed)` through global time dilation. Return false if the world cannot accept the request.
+4. Unbind the callback when its owner leaves the world. Check `ApplyWorldSpeed.IsBoundToObject(this)` first so a previous world cannot remove the new binding.
+
+Without a binding, selecting a preset only updates the selection. The calendar continues following actual world time. A rejected request leaves the selection unchanged. Reapplying the same preset invokes the callback but emits no change event.
 
 ## Core public API
 
@@ -82,7 +109,8 @@ Blueprint:
 - `FString GetMonthName() const`
 - `int32 GetYear() const`
 - `ETimeSpeed GetCurrentSpeed() const`
-- `float GetCurrentSpeedMultiplier() const`
+- `float GetSimulationSpeedMultiplier() const` returns effective world dilation (zero while paused) with a bound world owner, otherwise the configured preset rate.
+- `float GetCurrentSpeedMultiplier() const` is a compatibility alias for the simulation rate. Update any callers that expected calendar seconds per real second.
 - `FString GetFormattedTime() const` (`HH:MM`)
 - `FString GetFormattedDate() const` (`Day MonthName Year`)
 - `TArray<FString> GetAllMonthNames() const`
@@ -91,8 +119,7 @@ Blueprint:
 ### Write/control API
 
 - `void SetTimeSpeed(ETimeSpeed NewSpeed)`
-- `void SetDateTime(const FGameDateTime& NewDateTime)`
-- `void AddGameSeconds(float GameSeconds)`
+- `void SetDateTime(const FGameDateTime& NewDateTime)` and `void AddGameSeconds(float GameSeconds)` ignore requests in game worlds, including paused PIE. Configure the starting date before play.
 
 ## Events
 
@@ -136,36 +163,31 @@ When synced to subsystem time, daylight duration is evaluated from Time Manager 
 
 ## Example usage
 
-### Example 1: Pause/resume and set speed (C++)
+### Pause and resume at the previous speed (C++)
 
 ```cpp
 #include "TimeManagerSubsystem.h"
 #include "TimeManagerTypes.h"
 
-void AMyGameMode::SetFastForward(bool bEnable)
+void AMyGameMode::TogglePause()
 {
+    // Store ETimeSpeed ResumeSpeed = ETimeSpeed::Speed1 as a game mode member.
     if (UTimeManagerSubsystem* TM = GetGameInstance()->GetSubsystem<UTimeManagerSubsystem>())
     {
-        TM->SetTimeSpeed(bEnable ? ETimeSpeed::Speed4 : ETimeSpeed::Speed1);
+        if (TM->GetCurrentSpeed() == ETimeSpeed::Paused)
+        {
+            TM->SetTimeSpeed(ResumeSpeed);
+        }
+        else
+        {
+            ResumeSpeed = TM->GetCurrentSpeed();
+            TM->SetTimeSpeed(ETimeSpeed::Paused);
+        }
     }
 }
 ```
 
-### Example 2: Warp time (C++)
-
-```cpp
-FGameDateTime Target;
-Target.Year = 2;
-Target.Month = 3;
-Target.Day = 12;
-Target.Hour = 18;
-Target.Minute = 30;
-Target.Second = 0.f;
-
-TM->SetDateTime(Target);
-```
-
-### Example 3: Listen to day changes (Blueprint)
+### Listen to day changes (Blueprint)
 
 1. Get `TimeManagerSubsystem` in your UI/controller blueprint.
 2. Bind to `OnNewDay`.
@@ -175,12 +197,12 @@ TM->SetDateTime(Target);
 
 - Month and day input are clamped to valid ranges from current settings.
 - `SetDateTime` applies clamping and keeps seconds non-negative.
-- `AddGameSeconds` advances immediately (use negative values with care; forward flow is the primary path).
-- Time only advances while speed multiplier is greater than `0`.
+- Outside gameplay, `AddGameSeconds` accepts positive increments only.
 
 ## Troubleshooting
 
 - If month names show `Unknown`, verify `Months` is configured and not empty.
-- If time appears static, confirm speed is not `Paused` and multipliers are valid.
+- If time appears static, check that world time advances and the calendar rate is finite and positive.
+- If the selected speed changes but gameplay continues at 1×, verify the world owner bound `ApplyWorldSpeed` for the active game instance.
 - If values look off, verify custom day units (`HoursPerDay`, `MinutesPerHour`, `SecondsPerMinute`).
 
