@@ -31,6 +31,13 @@ The plugin is designed to remain project-agnostic and can be configured through 
 2. Restart the editor if prompted.
 3. Configure settings in **Project Settings > Game > Time Manager**.
 
+## Time Manager editor panel
+
+Open the panel from **Window > Time Manager**. During Play In Editor (PIE), the speed buttons show the configured preset rates. The panel reports the rate returned by `GetSimulationSpeedMultiplier()`.
+
+- **Save Speed Settings** writes the presets to `DefaultGame.ini`. During PIE, it also asks the running clock to reapply its selected preset through the world speed binding.
+- **Add Time** and **Apply to Running Game** are disabled, including while PIE is paused. Use **Save as Project Start Date** to set the starting date for the next play session.
+
 ## Configuration (Project Settings)
 
 All settings are in `UTimeManagerSettings` and are saved to `DefaultGame.ini`.
@@ -77,7 +84,7 @@ The clock samples elapsed `UWorld::GetTimeSeconds()` and multiplies it by the ca
 3. For Pause, use Unreal's game pause. For running presets, clear pause and apply `GetDefault<UTimeManagerSettings>()->GetMultiplierForSpeed(NewSpeed)` through global time dilation. Return false if the world cannot accept the request.
 4. Unbind the callback when its owner leaves the world. Check `ApplyWorldSpeed.IsBoundToObject(this)` first so a previous world cannot remove the new binding.
 
-Without a binding, selecting a preset only updates the selection. The calendar continues following actual world time. A rejected request leaves the selection unchanged. Reapplying the same preset invokes the callback but emits no change event.
+Without a binding, all presets, including **Pause**, only update the selection. The calendar continues following actual world time. A rejected request leaves the selection unchanged. Reapplying the same preset invokes the callback but emits no change event.
 
 ## Core public API
 
@@ -109,7 +116,7 @@ Blueprint:
 - `FString GetMonthName() const`
 - `int32 GetYear() const`
 - `ETimeSpeed GetCurrentSpeed() const`
-- `float GetSimulationSpeedMultiplier() const` returns effective world dilation (zero while paused) with a bound world owner, otherwise the configured preset rate.
+- `float GetSimulationSpeedMultiplier() const` returns effective world dilation when a world is available and `ApplyWorldSpeed` is bound. In that case it returns zero while the world is paused. Otherwise it returns the configured preset rate, with zero for the Pause preset.
 - `float GetCurrentSpeedMultiplier() const` is a compatibility alias for the simulation rate. Update any callers that expected calendar seconds per real second.
 - `FString GetFormattedTime() const` (`HH:MM`)
 - `FString GetFormattedDate() const` (`Day MonthName Year`)
@@ -119,7 +126,8 @@ Blueprint:
 ### Write/control API
 
 - `void SetTimeSpeed(ETimeSpeed NewSpeed)`
-- `void SetDateTime(const FGameDateTime& NewDateTime)` and `void AddGameSeconds(float GameSeconds)` ignore requests in game worlds, including paused PIE. Configure the starting date before play.
+- `void BeginWorldClock(UWorld& World)` and `FApplyWorldSpeed ApplyWorldSpeed` are C++ integration points for [connecting speed controls to the world](#connecting-speed-controls-to-the-world).
+- `void SetDateTime(const FGameDateTime& NewDateTime)` and `void AddGameSeconds(float GameSeconds)` ignore requests in game worlds, including paused PIE. Projects that used these functions to change a live date should configure the starting date before play.
 
 ## Events
 
@@ -158,6 +166,7 @@ Defined in `Source/TimeManager/Public/TimeManagerTypes.h`:
   - `SetTimeOfDayHours(float NewTimeOfDayHours)`
   - `AssignDirectionalLight(ADirectionalLight* InDirectionalLight)`
   - `GetAssignedDirectionalLight() const`
+  - `bool IsDaytime() const` is exposed in Blueprint as the pure **Is Daytime** node on a Sun Rotator reference. It uses the same sunrise and sunset calculation as the light rotation and returns `true` from sunrise (inclusive) to sunset (exclusive). The query also works without an assigned directional light.
 
 When synced to subsystem time, daylight duration is evaluated from Time Manager settings (`FlatDayDurationHours` or `DayLengthByDayCurve`).
 
@@ -203,6 +212,9 @@ void AMyGameMode::TogglePause()
 
 - If month names show `Unknown`, verify `Months` is configured and not empty.
 - If time appears static, check that world time advances and the calendar rate is finite and positive.
-- If the selected speed changes but gameplay continues at 1×, verify the world owner bound `ApplyWorldSpeed` for the active game instance.
+- If the selected speed changes without affecting gameplay, verify the world owner bound `ApplyWorldSpeed` for the active game instance.
 - If values look off, verify custom day units (`HoursPerDay`, `MinutesPerHour`, `SecondsPerMinute`).
 
+## License
+
+Neko Creative Technologies' contributions to Time Manager are available under the [MIT License](LICENSE). `TimeManager.Build.cs` and `TimeManager.cpp` carry Epic Games copyright notices.
