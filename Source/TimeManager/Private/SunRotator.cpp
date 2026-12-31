@@ -4,9 +4,47 @@
 #include "SunRotator.h"
 
 #include "Engine/DirectionalLight.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimeManagerSettings.h"
 #include "TimeManagerSubsystem.h"
+
+namespace
+{
+	struct FSolarTime
+	{
+		float MappedHours;
+		bool bIsDaytime;
+	};
+
+	FSolarTime EvaluateSolarTime(float ClockHours, float DayDurationHours)
+	{
+		const float WrappedHours = FMath::Fmod(ClockHours, 24.0f);
+		const float NormalizedClockHours = WrappedHours < 0.0f ? WrappedHours + 24.0f : WrappedHours;
+		const float ClampedDayDuration = FMath::Clamp(DayDurationHours, 0.0f, 24.0f);
+		const float NightDuration = 24.0f - ClampedDayDuration;
+		const float Sunrise = 12.0f - (ClampedDayDuration * 0.5f);
+		const float Sunset = 12.0f + (ClampedDayDuration * 0.5f);
+
+		if (ClampedDayDuration > KINDA_SMALL_NUMBER && NormalizedClockHours >= Sunrise && NormalizedClockHours < Sunset)
+		{
+			const float DayAlpha = (NormalizedClockHours - Sunrise) / ClampedDayDuration;
+			return {6.0f + (DayAlpha * 12.0f), true};
+		}
+
+		if (NightDuration <= KINDA_SMALL_NUMBER)
+		{
+			return {6.0f, true};
+		}
+
+		const float HoursSinceSunset = (NormalizedClockHours >= Sunset)
+			? (NormalizedClockHours - Sunset)
+			: (NormalizedClockHours + 24.0f - Sunset);
+		const float NightAlpha = FMath::Clamp(HoursSinceSunset / NightDuration, 0.0f, 1.0f);
+		return {18.0f + (NightAlpha * 12.0f), false};
+	}
+}
 
 ASunRotator::ASunRotator()
 {
@@ -78,6 +116,11 @@ void ASunRotator::AssignDirectionalLight(ADirectionalLight* InDirectionalLight)
 	ApplySunRotation();
 }
 
+bool ASunRotator::IsDaytime() const
+{
+	return EvaluateSolarTime(TimeOfDayHours, DayDurationHours).bIsDaytime;
+}
+
 void ASunRotator::ApplySunRotation() const
 {
 	if (!DirectionalLightActor)
@@ -86,7 +129,7 @@ void ASunRotator::ApplySunRotation() const
 	}
 
 	// Mirror the clock across the light's pitch axis so daytime hours produce the bright side of the sky.
-	const float WrappedHours = FMath::Fmod(GetSolarMappedHours(TimeOfDayHours, DayDurationHours), 24.0f);
+	const float WrappedHours = FMath::Fmod(EvaluateSolarTime(TimeOfDayHours, DayDurationHours).MappedHours, 24.0f);
 	const float NormalizedHours = (WrappedHours < 0.0f) ? (WrappedHours + 24.0f) : WrappedHours;
 	const float SunPitch = 90.0f - (NormalizedHours / 24.0f) * 360.0f;
 	DirectionalLightActor->SetActorRotation(FRotator(SunPitch, SunYaw, 0.0f));
@@ -139,35 +182,6 @@ bool ASunRotator::SyncFromTimeManager()
 	TimeOfDayHours = NormalizedDayTime * 24.0f;
 	ApplySunRotation();
 	return true;
-}
-
-float ASunRotator::GetSolarMappedHours(float ClockHours, float InDayDurationHours) const
-{
-	const float SafeClockHours = FMath::Fmod(ClockHours, 24.0f);
-	const float NormalizedClockHours = SafeClockHours < 0.0f ? (SafeClockHours + 24.0f) : SafeClockHours;
-
-	const float ClampedDayDuration = FMath::Clamp(InDayDurationHours, 0.0f, 24.0f);
-	const float NightDuration = 24.0f - ClampedDayDuration;
-
-	const float Sunrise = 12.0f - (ClampedDayDuration * 0.5f);
-	const float Sunset = 12.0f + (ClampedDayDuration * 0.5f);
-
-	if (ClampedDayDuration > KINDA_SMALL_NUMBER && NormalizedClockHours >= Sunrise && NormalizedClockHours < Sunset)
-	{
-		const float DayAlpha = (NormalizedClockHours - Sunrise) / ClampedDayDuration;
-		return 6.0f + (DayAlpha * 12.0f);
-	}
-
-	if (NightDuration <= KINDA_SMALL_NUMBER)
-	{
-		return 6.0f;
-	}
-
-	const float HoursSinceSunset = (NormalizedClockHours >= Sunset)
-		? (NormalizedClockHours - Sunset)
-		: (NormalizedClockHours + 24.0f - Sunset);
-	const float NightAlpha = FMath::Clamp(HoursSinceSunset / NightDuration, 0.0f, 1.0f);
-	return 18.0f + (NightAlpha * 12.0f);
 }
 
 void ASunRotator::RefreshDayDurationFromSettings()

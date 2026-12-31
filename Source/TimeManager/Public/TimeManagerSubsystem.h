@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "Tickable.h"
 #include "TimeManagerTypes.h"
 #include "TimeManagerSubsystem.generated.h"
 

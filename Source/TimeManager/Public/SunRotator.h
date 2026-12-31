@@ -22,6 +22,10 @@ public:
 	void AssignDirectionalLight(ADirectionalLight* InDirectionalLight);
 	const ADirectionalLight* GetAssignedDirectionalLight() const { return DirectionalLightActor; }
 
+	/** Returns true from sunrise (inclusive) to sunset (exclusive) for the current daylight duration. */
+	UFUNCTION(BlueprintPure, Category = "Sun Rotator")
+	bool IsDaytime() const;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -50,7 +54,6 @@ private:
 	void ApplySunRotation() const;
 	void TryFindDirectionalLight();
 	bool SyncFromTimeManager();
-	float GetSolarMappedHours(float ClockHours, float DayDurationHours) const;
 	void RefreshDayDurationFromSettings();
 
 	TWeakObjectPtr<UTimeManagerSubsystem> CachedTimeManagerSubsystem;
